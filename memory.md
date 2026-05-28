@@ -64,7 +64,9 @@
 ## GitHub readiness
 - `.gitignore` now excludes local env variants, logs, and common cookie filenames in addition to `.env` and `.venv`.
 - Secret scan across tracked-style project files did not find exposed live tokens; only placeholder config snippets remain in docs and `.env.example`.
-- Project directory is not yet initialized as a git repository.
+- Project initialized as a git repository on branch `main`.
+- First commit created: `bb26b3a Initial commit`.
+- Public GitHub repository created and pushed: `https://github.com/noobby91/discordmusicbot`
 
 ## Verification
 - Virtual environment created with Python 3.11.
