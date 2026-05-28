@@ -119,6 +119,9 @@ YTDLP_PROXY_URL=socks5://127.0.0.1:1080
 - `/play` with a local file path queues that file directly.
 - `/play` with a normal URL queues one track.
 - `/play` with an explicit playlist URL queues all playable entries from that playlist.
+- Explicit playlist URLs are resolved in a fast playlist mode so large playlists are added much faster.
+- If the playlist is larger than the remaining queue capacity, the bot adds only the tracks that fit and reports how many were left out.
+- Unavailable, removed, or hidden playlist entries are skipped automatically when possible.
 - `/play` with a search query uses `yt-dlp` search and queues the first matching result.
 - For external media, the bot uses `yt-dlp` piped into `ffmpeg`, which keeps `yt-dlp` proxy settings active during playback.
 

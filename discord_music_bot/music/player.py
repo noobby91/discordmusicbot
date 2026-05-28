@@ -24,6 +24,7 @@ class GuildMusicPlayer:
         self.voice_client: discord.VoiceClient | None = None
         self.current_track: Track | None = None
         self._playback_task: asyncio.Task[None] | None = None
+        self._idle_disconnect_task: asyncio.Task[None] | None = None
         self._operation_lock = asyncio.Lock()
 
     @property
@@ -36,14 +37,24 @@ class GuildMusicPlayer:
     def is_busy(self) -> bool:
         return self.current_track is not None or len(self.queue) > 0
 
+    @property
+    def remaining_queue_capacity(self) -> int:
+        return self.queue.remaining_capacity
+
+    @property
+    def _has_active_playback_task(self) -> bool:
+        return self._playback_task is not None and not self._playback_task.done()
+
     async def connect(self, channel: discord.abc.Connectable) -> None:
         async with self._operation_lock:
             if self.voice_client is not None and self.voice_client.is_connected():
                 if self.voice_client.channel.id != channel.id:
                     await self.voice_client.move_to(channel)
+                self._ensure_idle_disconnect_task()
                 return
 
             self.voice_client = await channel.connect(self_deaf=True)
+            self._ensure_idle_disconnect_task()
 
     async def enqueue(self, track: Track) -> int:
         position = len(self.queue) + (1 if self.current_track is not None else 0) + 1
@@ -51,14 +62,14 @@ class GuildMusicPlayer:
         self._ensure_playback_task()
         return position
 
-    async def enqueue_many(self, tracks: list[Track]) -> int:
+    async def enqueue_many(self, tracks: list[Track], *, allow_partial: bool = False) -> tuple[int, int]:
         if not tracks:
             raise ValueError("tracks must not be empty")
 
         position = len(self.queue) + (1 if self.current_track is not None else 0) + 1
-        await self.queue.put_many(tracks)
+        added_count = await self.queue.put_many(tracks, allow_partial=allow_partial)
         self._ensure_playback_task()
-        return position
+        return position, added_count
 
     def pause(self) -> bool:
         if self.voice_client is None or not self.voice_client.is_playing():
@@ -92,6 +103,7 @@ class GuildMusicPlayer:
         return self.queue.snapshot()
 
     async def disconnect(self) -> None:
+        self._cancel_idle_disconnect_task()
         self.queue.clear()
         self.current_track = None
 
@@ -102,6 +114,7 @@ class GuildMusicPlayer:
             self._playback_task.cancel()
             with suppress(asyncio.CancelledError):
                 await self._playback_task
+            self._cancel_idle_disconnect_task()
 
         if self.voice_client and self.voice_client.is_connected():
             await self.voice_client.disconnect(force=True)
@@ -109,8 +122,37 @@ class GuildMusicPlayer:
         self.voice_client = None
 
     def _ensure_playback_task(self) -> None:
+        self._cancel_idle_disconnect_task()
         if self._playback_task is None or self._playback_task.done():
             self._playback_task = asyncio.create_task(self._playback_loop(), name=f"music-player-{self.guild_id}")
+
+    def _ensure_idle_disconnect_task(self) -> None:
+        if not self._is_idle_and_connected():
+            return
+
+        if self._idle_disconnect_task is None or self._idle_disconnect_task.done():
+            self._idle_disconnect_task = asyncio.create_task(
+                self._idle_disconnect_loop(),
+                name=f"music-idle-{self.guild_id}",
+            )
+
+    def _cancel_idle_disconnect_task(self) -> None:
+        if self._idle_disconnect_task is None:
+            return
+
+        if not self._idle_disconnect_task.done():
+            self._idle_disconnect_task.cancel()
+
+        self._idle_disconnect_task = None
+
+    def _is_idle_and_connected(self) -> bool:
+        return (
+            self.voice_client is not None
+            and self.voice_client.is_connected()
+            and self.current_track is None
+            and len(self.queue) == 0
+            and not self._has_active_playback_task
+        )
 
     async def _playback_loop(self) -> None:
         try:
@@ -158,6 +200,19 @@ class GuildMusicPlayer:
         finally:
             self.current_track = None
             self._playback_task = None
+            self._ensure_idle_disconnect_task()
+
+    async def _idle_disconnect_loop(self) -> None:
+        try:
+            await asyncio.sleep(self.settings.voice_idle_timeout_seconds)
+            async with self._operation_lock:
+                if self._is_idle_and_connected():
+                    await self._disconnect_after_idle()
+        except asyncio.CancelledError:
+            raise
+        finally:
+            if self._idle_disconnect_task is not None and asyncio.current_task() is self._idle_disconnect_task:
+                self._idle_disconnect_task = None
 
     async def _disconnect_after_idle(self) -> None:
         if self.voice_client and self.voice_client.is_connected():

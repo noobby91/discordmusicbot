@@ -21,3 +21,4 @@ class ResolvedQuery:
     tracks: tuple[Track, ...]
     is_playlist: bool
     title: str | None = None
+    skipped_entries: int = 0

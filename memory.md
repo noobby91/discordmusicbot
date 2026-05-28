@@ -44,6 +44,10 @@
 - Local file playback through FFmpeg.
 - URL/search playback through `yt-dlp`.
 - Explicit playlist URL support: `/play` can enqueue multiple tracks when the source resolves to a playlist URL.
+- Explicit playlist URLs are resolved through a fast flat-playlist path instead of full per-track extraction during `/play`.
+- If a playlist is larger than the remaining queue capacity, the bot adds as many tracks as fit and reports how many were left out.
+- Unavailable, removed, or hidden playlist entries are skipped automatically when possible.
+- Idle disconnect now also works for the state "connected to voice but nothing was queued/started", not only through the playback loop timeout path.
 - Configurable response visibility mode through `RESPONSE_VISIBILITY_MODE`.
 - Default mode is `private` for maximum quietness.
 - Supported modes:
@@ -71,4 +75,4 @@
 ## Verification
 - Virtual environment created with Python 3.11.
 - Installed packages include `discord.py[voice]`, `python-dotenv`, `yt-dlp`, `aiohttp-socks`, `pytest`, `pytest-asyncio`.
-- `pytest` passes: 14 tests.
+- `pytest` passes: 18 tests.

@@ -40,7 +40,9 @@ async def test_track_queue_times_out_when_empty() -> None:
 @pytest.mark.asyncio
 async def test_track_queue_put_many_preserves_order() -> None:
     queue = TrackQueue(queue_limit=5)
-    await queue.put_many([make_track(1), make_track(2), make_track(3)])
+    added_count = await queue.put_many([make_track(1), make_track(2), make_track(3)])
+
+    assert added_count == 3
 
     assert (await queue.get()).title == "Track 1"
     assert (await queue.get()).title == "Track 2"
@@ -58,3 +60,17 @@ async def test_track_queue_put_many_is_atomic_when_full() -> None:
     snapshot = queue.snapshot()
     assert len(snapshot) == 1
     assert snapshot[0].title == "Track 1"
+
+
+@pytest.mark.asyncio
+async def test_track_queue_put_many_can_add_partially() -> None:
+    queue = TrackQueue(queue_limit=2)
+    await queue.put(make_track(1))
+
+    added_count = await queue.put_many([make_track(2), make_track(3)], allow_partial=True)
+
+    assert added_count == 1
+    snapshot = queue.snapshot()
+    assert len(snapshot) == 2
+    assert snapshot[0].title == "Track 1"
+    assert snapshot[1].title == "Track 2"

@@ -153,12 +153,18 @@ class MusicCog(commands.Cog):
             return
 
         await interaction.response.defer(thinking=True, ephemeral=should_use_ephemeral_response(self.settings, "play"))
-        await player.connect(channel)
 
         try:
             resolved = await self.manager.resolver.resolve_many(query, interaction.user)
-            tracks = list(resolved.tracks)
-            position = await player.enqueue_many(tracks)
+            resolved_tracks = list(resolved.tracks)
+            if resolved.is_playlist:
+                if player.remaining_queue_capacity <= 0:
+                    raise QueueLimitReachedError("Queue limit reached.")
+                tracks = resolved_tracks
+            else:
+                if player.remaining_queue_capacity <= 0:
+                    raise QueueLimitReachedError("Queue limit reached.")
+                tracks = resolved_tracks
         except TrackResolutionError as exc:
             await self._send_command_response(
                 interaction,
@@ -174,7 +180,25 @@ class MusicCog(commands.Cog):
             )
             return
 
-        if resolved.is_playlist and len(tracks) > 1:
+        await player.connect(channel)
+
+        try:
+            if resolved.is_playlist:
+                position, added_count = await player.enqueue_many(tracks, allow_partial=True)
+                tracks = tracks[:added_count]
+                skipped_due_queue_limit = len(resolved_tracks) - added_count
+            else:
+                position, _ = await player.enqueue_many(tracks)
+                skipped_due_queue_limit = 0
+        except QueueLimitReachedError:
+            await self._send_command_response(
+                interaction,
+                "play",
+                f"The queue is full. Maximum size is {self.settings.queue_limit} tracks.",
+            )
+            return
+
+        if resolved.is_playlist:
             playlist_title = resolved.title or "Playlist"
             if position == 1:
                 message = (
@@ -184,6 +208,12 @@ class MusicCog(commands.Cog):
                 message = (
                     f"Queued playlist **{playlist_title}** with **{len(tracks)}** tracks starting at position **{position}**."
                 )
+            if resolved.skipped_entries:
+                suffix = "item" if resolved.skipped_entries == 1 else "items"
+                message += f" Skipped **{resolved.skipped_entries}** unavailable or unplayable {suffix}."
+            if skipped_due_queue_limit:
+                suffix = "track" if skipped_due_queue_limit == 1 else "tracks"
+                message += f" **{skipped_due_queue_limit}** {suffix} could not be added because the queue is full."
         else:
             track = tracks[0]
             duration = format_duration(track.duration_seconds)
